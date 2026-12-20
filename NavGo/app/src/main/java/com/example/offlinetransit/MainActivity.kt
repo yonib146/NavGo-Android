@@ -1223,6 +1223,10 @@ fun RavKavTab(
     currentLang: String
 ) {
     val context = LocalContext.current
+    var kolKavStation by remember { mutableStateOf("") }
+    var kolKavLine by remember { mutableStateOf("") }
+    val stationDigits = kolKavStation.filter(Char::isDigit).take(6)
+    val lineDigits = kolKavLine.filter(Char::isDigit).take(4)
     val waitingForCard = ravKavInfo?.applicationSelected != true
     val isScanning = ravKavMessage.contains("מתחבר") || ravKavMessage.contains("Connecting") || ravKavMessage.contains("Connexion") || ravKavMessage.contains("Conectando")
     val scanPulse = rememberInfiniteTransition(label = "RavKavNfcPulse")
@@ -1377,13 +1381,40 @@ fun RavKavTab(
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
-                Button(onClick = {
-                    context.startActivity(Intent(Intent.ACTION_DIAL, Uri.parse("tel:1700707050")))
-                }, modifier = Modifier.fillMaxWidth()) {
+                OutlinedTextField(
+                    value = kolKavStation,
+                    onValueChange = { kolKavStation = it.filter(Char::isDigit).take(6) },
+                    modifier = Modifier.fillMaxWidth(),
+                    label = { Text(tr(currentLang, "מספר תחנה", "Stop number", "Numéro d’arrêt", "Número de parada")) },
+                    singleLine = true,
+                    keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(keyboardType = androidx.compose.ui.text.input.KeyboardType.Number)
+                )
+                OutlinedTextField(
+                    value = kolKavLine,
+                    onValueChange = { kolKavLine = it.filter(Char::isDigit).take(4) },
+                    modifier = Modifier.fillMaxWidth(),
+                    label = { Text(tr(currentLang, "מספר קו", "Line number", "Numéro de ligne", "Número de línea")) },
+                    singleLine = true,
+                    keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(keyboardType = androidx.compose.ui.text.input.KeyboardType.Number)
+                )
+                Button(
+                    enabled = stationDigits.isNotEmpty() && lineDigits.isNotEmpty(),
+                    onClick = {
+                        // Commas insert dialer pauses; the user reviews and starts the call.
+                        val sequence = "1700707050,,1,,${stationDigits}%23,,${lineDigits}"
+                        context.startActivity(Intent(Intent.ACTION_DIAL, Uri.parse("tel:$sequence")))
+                    },
+                    modifier = Modifier.fillMaxWidth()
+                ) {
                     Icon(Icons.Default.Phone, contentDescription = null)
                     Spacer(Modifier.width(8.dp))
-                    Text(tr(currentLang, "פתח חיוג לקל־קו", "Open Kal-Kav dialer", "Appeler Kal-Kav", "Abrir marcador de Kal-Kav"))
+                    Text(tr(currentLang, "הכן חיוג לקל־קו עם פרטי התחנה", "Prepare Kal-Kav call with stop details", "Préparer l’appel avec les détails de l’arrêt", "Preparar llamada con los datos de la parada"))
                 }
+                Text(
+                    tr(currentLang, "החיוג ייפתח לבדיקה לפני ביצוע השיחה. הפסיקים מוסיפים השהיות; אם המרכזייה לא מקבלת את כל הספרות אוטומטית, הזן אותן ידנית לפי ההנחיות הקוליות.", "The dialer opens for review before the call. Commas add pauses; if the phone system does not accept all digits automatically, enter them manually following the voice prompts.", "Le composeur s’ouvre pour vérification avant l’appel. Les virgules ajoutent des pauses ; si le système n’accepte pas tous les chiffres, saisissez-les selon les instructions vocales.", "El marcador se abre para revisar antes de llamar. Las comas añaden pausas; si el sistema no acepta todos los dígitos, introdúcelos siguiendo las instrucciones de voz."),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
             }
         }
 
