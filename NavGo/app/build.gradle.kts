@@ -6,15 +6,12 @@ plugins {
 
 android {
     namespace = "com.example.offlinetransit"
-
-    compileSdk {
-        version = release(37)
-    }
+    compileSdk = 36
 
     defaultConfig {
         applicationId = "com.example.offlinetransit"
         minSdk = 28
-        targetSdk = 37
+        targetSdk = 36
         versionCode = 15
         versionName = "1.8.0-dev"
 
@@ -63,8 +60,7 @@ dependencies {
     implementation("org.maplibre.gl:android-sdk:11.0.0")
     implementation("org.nanohttpd:nanohttpd:2.3.1")
 
-    // BRouter 1.7.10 routing core. JitPack builds the upstream core module
-    // together with its mapaccess/expressions/codec/util project dependencies.
+    // BRouter 1.7.10 routing core
     implementation("com.github.abrensch.brouter:brouter-core:v1.7.10")
 
     // מיקום GPS
