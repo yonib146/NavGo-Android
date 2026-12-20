@@ -6,10 +6,11 @@ import java.io.File
 import java.io.FileOutputStream
 import java.net.HttpURLConnection
 import java.net.URL
+import java.security.MessageDigest
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
-/** Downloads the four Israel BRouter RD5 segments published in the NavGo data release. */
+/** Downloads and verifies the four Israel BRouter RD5 segments from the NavGo data release. */
 class RoadDataInstaller(context: Context) {
     private val appContext = context.applicationContext
     private val segmentsDirectory = File(appContext.filesDir, "brouter/segments4")
@@ -27,17 +28,20 @@ class RoadDataInstaller(context: Context) {
         val releaseJson = requestText(RELEASE_API_URL)
         val release = JSONObject(releaseJson)
         val assetsJson = release.getJSONArray("assets")
-        val assets = buildMap<String, Asset>() {
+        val assets = buildMap<String, Asset> {
             for (index in 0 until assetsJson.length()) {
                 val item = assetsJson.getJSONObject(index)
                 val name = item.optString("name")
                 if (name.endsWith(".rd5", ignoreCase = true)) {
+                    val digest = item.optString("digest").removePrefix("sha256:")
+                        .takeIf { it.matches(Regex("[0-9a-fA-F]{64}")) }
                     put(
                         name,
                         Asset(
                             name = name,
                             size = item.optLong("size", -1L),
-                            url = item.optString("browser_download_url")
+                            url = item.optString("browser_download_url"),
+                            sha256 = digest
                         )
                     )
                 }
@@ -50,18 +54,28 @@ class RoadDataInstaller(context: Context) {
         }
 
         val selected = REQUIRED_SEGMENTS.map { assets.getValue(it) }
-        val totalBytes = selected.sumOf { it.size.coerceAtLeast(0L) }
+        selected.forEach { asset ->
+            check(asset.size > 0L && asset.sha256 != null && asset.url.startsWith("https://")) {
+                "לקובץ ${asset.name} חסרים גודל, כתובת HTTPS או חתימת SHA-256 במהדורת GitHub."
+            }
+        }
+
+        val totalBytes = selected.sumOf { it.size }
         var completedBytes = 0L
         val completedFiles = mutableListOf<String>()
 
         selected.forEach { asset ->
             val destination = File(segmentsDirectory, asset.name)
-            if (asset.size > 0L && destination.exists() && destination.length() == asset.size) {
+            val existingIsValid = destination.isFile &&
+                destination.length() == asset.size &&
+                sha256(destination).equals(asset.sha256, ignoreCase = true)
+            if (existingIsValid) {
                 completedBytes += asset.size
                 onProgress(completedBytes, totalBytes, asset.name)
                 completedFiles += asset.name
                 return@forEach
             }
+            destination.delete()
 
             val partial = File(segmentsDirectory, "${asset.name}.part")
             partial.delete()
@@ -88,13 +102,20 @@ class RoadDataInstaller(context: Context) {
                         output.fd.sync()
                     }
                 }
+            } catch (error: Exception) {
+                partial.delete()
+                throw error
             } finally {
                 connection.disconnect()
             }
 
-            if (asset.size > 0L && partial.length() != asset.size) {
+            check(partial.length() == asset.size) {
                 partial.delete()
-                error("הקובץ ${asset.name} ירד בגודל לא צפוי")
+                "הקובץ ${asset.name} ירד בגודל לא צפוי."
+            }
+            check(sha256(partial).equals(asset.sha256, ignoreCase = true)) {
+                partial.delete()
+                "בדיקת SHA-256 של ${asset.name} נכשלה; הקובץ הפגום נמחק."
             }
             if (!partial.renameTo(destination)) {
                 destination.delete()
@@ -123,6 +144,19 @@ class RoadDataInstaller(context: Context) {
         }
     }
 
+    private fun sha256(file: File): String {
+        val digest = MessageDigest.getInstance("SHA-256")
+        file.inputStream().buffered(256 * 1024).use { input ->
+            val buffer = ByteArray(256 * 1024)
+            while (true) {
+                val count = input.read(buffer)
+                if (count < 0) break
+                digest.update(buffer, 0, count)
+            }
+        }
+        return digest.digest().joinToString("") { "%02x".format(it) }
+    }
+
     companion object {
         private const val RELEASE_API_URL =
             "https://api.github.com/repos/yonib146/NavGo-Offline-Data/releases/latest"
@@ -134,5 +168,10 @@ class RoadDataInstaller(context: Context) {
         )
     }
 
-    private data class Asset(val name: String, val size: Long, val url: String)
+    private data class Asset(
+        val name: String,
+        val size: Long,
+        val url: String,
+        val sha256: String?
+    )
 }
