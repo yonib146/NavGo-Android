@@ -1818,13 +1818,28 @@ fun NavigationTab(
                                                         val walkFrom = if (itinerary.walkingFromDestinationMeters > 25 && profileReady) {
                                                             runCatching { engine.calculate(lastLeg.destinationLat, lastLeg.destinationLon, dest.lat, dest.lon, BRouterEngine.Mode.FOOT) }.getOrNull()
                                                         } else null
-                                                        Triple(transitLines, walkTo, walkFrom)
+                                                        val transferWalks = if (profileReady) {
+                                                            itinerary.walkingConnections.mapNotNull { transfer ->
+                                                                runCatching {
+                                                                    engine.calculate(
+                                                                        transfer.fromLat, transfer.fromLon,
+                                                                        transfer.toLat, transfer.toLon,
+                                                                        BRouterEngine.Mode.FOOT
+                                                                    )
+                                                                }.getOrNull()?.let { route -> transfer to route }
+                                                            }
+                                                        } else emptyList()
+                                                        Triple(transitLines, walkTo, walkFrom) to transferWalks
                                                     }
                                                     activeRouteGeometry = emptyList()
-                                                    activeTransitMapLines = geometryBundle.first + listOfNotNull(
-                                                        geometryBundle.second?.let { TransitMapLine("WALK", it.points) },
-                                                        geometryBundle.third?.let { TransitMapLine("WALK", it.points) }
-                                                    )
+                                                    val baseGeometry = geometryBundle.first
+                                                    activeTransitMapLines = baseGeometry.first + listOfNotNull(
+                                                        baseGeometry.second?.let { TransitMapLine("WALK", it.points) },
+                                                        baseGeometry.third?.let { TransitMapLine("WALK", it.points) }
+                                                    ) + geometryBundle.second.map { (_, route) ->
+                                                        TransitMapLine("WALK", route.points)
+                                                    }
+                                                    val transferRoutesByStop = geometryBundle.second.associateBy { it.first.fromStopId }
                                                     fun clock(minutes: Int): String = java.time.LocalTime.of(
                                                         (minutes / 60) % 24, minutes % 60
                                                     ).format(java.time.format.DateTimeFormatter.ofPattern("HH:mm"))
@@ -1833,7 +1848,7 @@ fun NavigationTab(
                                                     val first = itinerary.legs.first()
                                                     steps += RouteStep(
                                                         tr(currentLang, "הליכה לתחנת ${first.originStopName}", "Walk to ${first.originStopName} stop", "Marchez jusqu’à l’arrêt ${first.originStopName}", "Camina hasta la parada ${first.originStopName}"),
-                                                        geometryBundle.second?.let { route -> tr(currentLang, "מסלול הליכה לפי שבילים: ${route.distanceMeters} מטר", "Footpath route: ${route.distanceMeters} m", "Itinéraire piéton : ${route.distanceMeters} m", "Ruta peatonal: ${route.distanceMeters} m") }
+                                                        baseGeometry.second?.let { route -> tr(currentLang, "מסלול הליכה לפי שבילים: ${route.distanceMeters} מטר", "Footpath route: ${route.distanceMeters} m", "Itinéraire piéton : ${route.distanceMeters} m", "Ruta peatonal: ${route.distanceMeters} m") }
                                                             ?: tr(currentLang, "מסלול הליכה לא חושב — נתוני שבילים או פרופיל BRouter אינם זמינים", "Walking route unavailable — BRouter profile or road data is missing", "Itinéraire piéton indisponible — profil ou données BRouter manquants", "Ruta peatonal no disponible — faltan datos o perfil de BRouter"),
                                                         "WALK", first.originLat, first.originLon, false
                                                     )
@@ -1853,10 +1868,22 @@ fun NavigationTab(
                                                             tr(currentLang, "$waitInfo · יציאה ${clock(leg.departureMinutes)} · הגעה ${clock(leg.arrivalMinutes)}", "$waitInfo · departs ${clock(leg.departureMinutes)} · arrives ${clock(leg.arrivalMinutes)}", "$waitInfo · départ ${clock(leg.departureMinutes)} · arrivée ${clock(leg.arrivalMinutes)}", "$waitInfo · sale ${clock(leg.departureMinutes)} · llega ${clock(leg.arrivalMinutes)}"),
                                                             leg.routeType, leg.destinationLat, leg.destinationLon, true
                                                         )
+                                                        val transfer = itinerary.walkingConnections.firstOrNull { it.fromStopId == leg.destinationStopId }
+                                                        if (transfer != null) {
+                                                            val routedWalk = transferRoutesByStop[transfer.fromStopId]?.second
+                                                            val walkDetail = routedWalk?.let { route ->
+                                                                tr(currentLang, "מסלול הליכה לפי שבילים: ${route.distanceMeters} מטר", "Footpath route: ${route.distanceMeters} m", "Itinéraire piéton : ${route.distanceMeters} m", "Ruta peatonal: ${route.distanceMeters} m")
+                                                            } ?: tr(currentLang, "כ-${transfer.distanceMeters} מטר בקו אווירי; מסלול שבילים לא זמין", "About ${transfer.distanceMeters} m straight-line; footpath route unavailable", "Environ ${transfer.distanceMeters} m à vol d’oiseau ; itinéraire piéton indisponible", "Unos ${transfer.distanceMeters} m en línea recta; ruta peatonal no disponible")
+                                                            steps += RouteStep(
+                                                                tr(currentLang, "הליכה מתחנת ${transfer.fromStopName} לתחנת ${transfer.toStopName}", "Walk from ${transfer.fromStopName} to ${transfer.toStopName}", "Marchez de ${transfer.fromStopName} à ${transfer.toStopName}", "Camina de ${transfer.fromStopName} a ${transfer.toStopName}"),
+                                                                walkDetail,
+                                                                "WALK", transfer.toLat, transfer.toLon, false
+                                                            )
+                                                        }
                                                     }
                                                     steps += RouteStep(
                                                         tr(currentLang, "הליכה אל ${dest.name}", "Walk to ${dest.name}", "Marchez jusqu’à ${dest.name}", "Camina hasta ${dest.name}"),
-                                                        geometryBundle.third?.let { route -> tr(currentLang, "מסלול הליכה לפי שבילים: ${route.distanceMeters} מטר", "Footpath route: ${route.distanceMeters} m", "Itinéraire piéton : ${route.distanceMeters} m", "Ruta peatonal: ${route.distanceMeters} m") }
+                                                        baseGeometry.third?.let { route -> tr(currentLang, "מסלול הליכה לפי שבילים: ${route.distanceMeters} מטר", "Footpath route: ${route.distanceMeters} m", "Itinéraire piéton : ${route.distanceMeters} m", "Ruta peatonal: ${route.distanceMeters} m") }
                                                             ?: tr(currentLang, "מסלול הליכה לא חושב — נתוני שבילים או פרופיל BRouter אינם זמינים", "Walking route unavailable — BRouter profile or road data is missing", "Itinéraire piéton indisponible — profil ou données BRouter manquants", "Ruta peatonal no disponible — faltan datos o perfil de BRouter"),
                                                         "WALK", dest.lat, dest.lon, false, true
                                                     )
