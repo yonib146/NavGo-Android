@@ -1,0 +1,17 @@
+Nav&Go — Third-party notices
+
+BRouter
+Copyright (c) BRouter contributors
+Source: https://github.com/abrensch/brouter
+Version targeted by this integration: 1.7.10
+License: MIT License
+
+BRouter is used as an embedded offline routing engine. Its source code and artifacts remain subject to the upstream MIT license. See the upstream repository for the complete license text and notices.
+
+
+BRouter profile data (downloaded on demand, not bundled in the APK)
+- car-vario.brf, trekking.brf, hiking-mountain.brf, lookups.dat
+- Upstream: https://github.com/abrensch/brouter/tree/v1.7.10/misc/profiles2
+- Profile content is downloaded from the upstream BRouter v1.7.10 repository at runtime.
+- The hiking-mountain profile is an upstream walking/hiking profile; its suitability for
+  urban pedestrian routing in Israel must be validated with real routes before release.

@@ -1,0 +1,13 @@
+Nav&Go — FareBot acknowledgement and licensing note
+
+FareBot is a separate open-source project maintained at:
+https://github.com/codebutler/farebot
+
+Upstream project author/credit: Eric Butler and FareBot contributors.
+Upstream license: GNU General Public License, version 3 or (at your option) any later version (GPL-3.0-or-later).
+
+Rav-Kav / Calypso protocol research in Nav&Go has referenced the FareBot project. This Nav&Go 1.5.5-dev source package does NOT contain copied FareBot source files, compiled FareBot binaries, or a linked FareBot library. The acknowledgement is attribution for research reference only; it does not transfer ownership of FareBot to Nav&Go or to the Nav&Go developer.
+
+If FareBot source code or a derivative of it is incorporated into a future Nav&Go distribution, that distribution must comply with the applicable GPL-3.0-or-later terms, including preservation of copyright and license notices and providing the corresponding source code under the license terms. A credits line alone is not a substitute for those requirements.
+
+The FareBot project identifies RavKav as an ISO 7816 (Calypso) transit-card implementation. Selecting its application identifier alone is not equivalent to integrating its full Calypso / EN 1545 reader and parser.
