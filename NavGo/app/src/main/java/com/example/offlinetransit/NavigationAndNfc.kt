@@ -211,6 +211,16 @@ class LiveNavController(
     }
 }
 
+/** Builds a reviewable Kal-Kav dial URI. Commas are dialer pauses; %23 encodes '#'. */
+object KalKavDialSequence {
+    fun buildTelUri(stopNumber: String, lineNumber: String): String? {
+        val stop = stopNumber.filter(Char::isDigit).take(6)
+        val line = lineNumber.filter(Char::isDigit).take(4)
+        if (stop.isEmpty() || line.isEmpty()) return null
+        return "tel:1700707050,,1,,$stop%23,,$line"
+    }
+}
+
 // ==========================================
 // סורק NFC לרב-קו
 // ==========================================
