@@ -1,0 +1,35 @@
+name: Extract NavGo source archive
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  extract:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Extract project source
+        run: |
+          test -f NavGo_1.8.0_Transit_Shapes_KalKav_Dev.zip
+          unzip -q NavGo_1.8.0_Transit_Shapes_KalKav_Dev.zip -d .
+          rm -rf NavGo/tools/__pycache__
+          test -f NavGo/settings.gradle.kts
+          test -f NavGo/app/build.gradle.kts
+          test -f NavGo/app/src/main/AndroidManifest.xml
+
+      - name: Commit extracted source
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add NavGo
+          if git diff --cached --quiet; then
+            echo "No source changes to commit."
+          else
+            git commit -m "Extract NavGo 1.8.0 project source"
+            git push
+          fi
