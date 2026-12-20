@@ -225,20 +225,41 @@ class OfflineDataInstaller(context: Context) {
         }
     }
 
-    private fun isValidMap(file: File): Boolean = validateSqlite(file, setOf("map", "images"))
-    private fun isValidTransitDatabase(file: File): Boolean = validateSqlite(
-        file, setOf("stops", "routes", "stop_times", "trips", "calendar", "trip_id_to_date", "shapes")
+    private fun isValidMap(file: File): Boolean = validateSqlite(
+        file,
+        requiredTables = setOf("map", "images"),
+        nonEmptyTables = setOf("map", "images")
     )
 
-    private fun validateSqlite(file: File, requiredTables: Set<String>): Boolean {
+    private fun isValidTransitDatabase(file: File): Boolean = validateSqlite(
+        file,
+        requiredTables = setOf("stops", "routes", "stop_times", "trips", "calendar", "trip_id_to_date", "shapes"),
+        nonEmptyTables = setOf("stops", "routes", "stop_times", "trips")
+    )
+
+    private fun validateSqlite(
+        file: File,
+        requiredTables: Set<String>,
+        nonEmptyTables: Set<String>
+    ): Boolean {
         if (!file.exists() || file.length() < 1024L) return false
         return try {
             val db = SQLiteDatabase.openDatabase(file.absolutePath, null, SQLiteDatabase.OPEN_READONLY)
             db.use {
+                val integrityOk = it.rawQuery("PRAGMA quick_check(1)", null).use { cursor ->
+                    cursor.moveToFirst() && cursor.getString(0) == "ok"
+                }
+                if (!integrityOk) return@use false
+
                 val cursor = it.rawQuery("SELECT name FROM sqlite_master WHERE type='table'", null)
                 val names = mutableSetOf<String>()
                 cursor.use { c -> while (c.moveToNext()) names += c.getString(0) }
-                names.containsAll(requiredTables)
+                if (!names.containsAll(requiredTables)) return@use false
+
+                nonEmptyTables.all { table ->
+                    // Table names are selected only from the fixed internal allow-list above.
+                    it.rawQuery("SELECT 1 FROM $table LIMIT 1", null).use { rows -> rows.moveToFirst() }
+                }
             }
         } catch (_: Exception) {
             false
