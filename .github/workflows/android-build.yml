@@ -43,3 +43,10 @@ jobs:
       - name: Run unit tests and assemble debug APK
         working-directory: NavGo
         run: bash ./gradlew --no-daemon :app:testDebugUnitTest :app:assembleDebug
+
+      - name: Upload debug APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: navgo-debug-apk
+          path: NavGo/app/build/outputs/apk/debug/*.apk
+          if-no-files-found: error
