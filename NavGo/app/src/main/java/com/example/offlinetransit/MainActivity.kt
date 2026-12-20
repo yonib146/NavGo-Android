@@ -43,9 +43,10 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.border
+import androidx.compose.foundation.border
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.res.painterResource
@@ -1751,9 +1752,9 @@ fun NavigationTab(
                                                     activeRouteGeometry = route.points
                                                     activeTransitMapLines = emptyList()
                                                     val localizedProfileName = when (mode) {
-                                                        BRouterEngine.Mode.CAR -> tr(lang, "רכב", "Car", "Voiture", "Coche")
-                                                        BRouterEngine.Mode.BICYCLE -> tr(lang, "אופניים", "Bicycle", "Vélo", "Bicicleta")
-                                                        BRouterEngine.Mode.FOOT -> tr(lang, "הליכה", "Walking", "À pied", "A pie")
+                                                        BRouterEngine.Mode.CAR -> tr(currentLang, "רכב", "Car", "Voiture", "Coche")
+                                                        BRouterEngine.Mode.BICYCLE -> tr(currentLang, "אופניים", "Bicycle", "Vélo", "Bicicleta")
+                                                        BRouterEngine.Mode.FOOT -> tr(currentLang, "הליכה", "Walking", "À pied", "A pie")
                                                     }
                                                     val transportType = when (selectedMode) {
                                                         "רכב" -> "CAR"
@@ -1765,7 +1766,7 @@ fun NavigationTab(
                                                         route.voiceHints,
                                                         dest.name,
                                                         transportType,
-                                                        lang
+                                                        currentLang
                                                     ).ifEmpty {
                                                         // Fallback remains clearly geometry-derived when native hints are absent.
                                                         BRouterInstructionGenerator.create(route.points, dest.name, transportType, lang)
@@ -1777,7 +1778,7 @@ fun NavigationTab(
                                                         tr(currentLang, " · כ-${minutes} דקות", " · about ${minutes} min", " · environ ${minutes} min", " · unos ${minutes} min")
                                                     }.orEmpty()
                                                     routeMessage = tr(currentLang, "נמצא מסלול $localizedProfileName: ${(route.distanceMeters / 1000.0).let { "%.1f".format(it) }} ק״מ$durationLabel · ${steps.size} הוראות ניווט. המסלול חושב מקומית.", "Route found: $localizedProfileName, ${(route.distanceMeters / 1000.0).let { "%.1f".format(it) }} km$durationLabel · ${steps.size} navigation instructions. Calculated on-device.", "Itinéraire trouvé : $localizedProfileName, ${(route.distanceMeters / 1000.0).let { "%.1f".format(it) }} km$durationLabel · ${steps.size} instructions. Calculé sur l’appareil.", "Ruta encontrada: $localizedProfileName, ${(route.distanceMeters / 1000.0).let { "%.1f".format(it) }} km$durationLabel · ${steps.size} indicaciones. Calculada en el dispositivo.")
-                                                    navController.announce(tr(lang, "נמצא מסלול. $localizedProfileName. מרחק ${(route.distanceMeters / 1000.0).toInt()} קילומטרים. ${steps.firstOrNull()?.title.orEmpty()}", "Route found. $localizedProfileName. Distance ${(route.distanceMeters / 1000.0).toInt()} kilometers. ${steps.firstOrNull()?.title.orEmpty()}", "Itinéraire trouvé. $localizedProfileName. Distance : ${(route.distanceMeters / 1000.0).toInt()} kilomètres. ${steps.firstOrNull()?.title.orEmpty()}", "Ruta encontrada. $localizedProfileName. Distancia: ${(route.distanceMeters / 1000.0).toInt()} kilómetros. ${steps.firstOrNull()?.title.orEmpty()}"))
+                                                    navController.announce(tr(currentLang, "נמצא מסלול. $localizedProfileName. מרחק ${(route.distanceMeters / 1000.0).toInt()} קילומטרים. ${steps.firstOrNull()?.title.orEmpty()}", "Route found. $localizedProfileName. Distance ${(route.distanceMeters / 1000.0).toInt()} kilometers. ${steps.firstOrNull()?.title.orEmpty()}", "Itinéraire trouvé. $localizedProfileName. Distance : ${(route.distanceMeters / 1000.0).toInt()} kilomètres. ${steps.firstOrNull()?.title.orEmpty()}", "Ruta encontrada. $localizedProfileName. Distancia: ${(route.distanceMeters / 1000.0).toInt()} kilómetros. ${steps.firstOrNull()?.title.orEmpty()}"))
                                                 } catch (error: Exception) {
                                                     routeMessage = error.localizedMessage ?: tr(currentLang, "חישוב מסלול BRouter נכשל.", "BRouter route calculation failed.", "Échec du calcul d’itinéraire BRouter.", "Falló el cálculo de la ruta de BRouter.")
                                                 } finally {
