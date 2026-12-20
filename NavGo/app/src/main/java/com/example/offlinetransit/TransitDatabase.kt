@@ -72,7 +72,9 @@ data class TransitItinerary(
     val legs: List<TransitLeg>,
     val walkingToOriginMeters: Int,
     val walkingFromDestinationMeters: Int,
-    val arrivalMinutes: Int
+    val arrivalMinutes: Int,
+    /** Estimated straight-line connector distance between different stop IDs. */
+    val walkingTransferMeters: Int = 0
 ) {
     val transferCount: Int get() = (legs.size - 1).coerceAtLeast(0)
 }
@@ -346,8 +348,8 @@ class OfflineTransitHelper(private val context: Context) :
     /**
      * Time-dependent, bounded earliest-arrival search over the GTFS stop graph.
      * Supports up to three rides (two transfers), a five-minute transfer buffer,
-     * and exact stop-to-stop transfers. It deliberately does not invent walking
-     * links between different stop IDs.
+     * and short walking connectors between distinct nearby stop IDs. Connector
+     * distances are straight-line estimates; BRouter geometry is calculated separately.
      */
     fun findTransitItinerary(
         originLat: Double,
@@ -382,20 +384,55 @@ class OfflineTransitHelper(private val context: Context) :
             val arrival: Int,
             val legs: List<TransitLeg>,
             val visitedStops: Set<Int>,
-            val walkingToOrigin: Int
+            val walkingToOrigin: Int,
+            val walkingTransfers: Int
         )
 
         val queue = java.util.PriorityQueue<SearchState>(compareBy { it.arrival })
         origins.forEach { stop ->
             queue.add(SearchState(
                 stop.id, nowMinute, emptyList(), setOf(stop.id),
-                distanceMeters(originLat, originLon, stop.lat, stop.lon)
+                distanceMeters(originLat, originLon, stop.lat, stop.lon), 0
             ))
         }
         val bestArrival = HashMap<String, Int>()
         val candidates = mutableListOf<TransitItinerary>()
         val db = readableDatabase
         var expansions = 0
+
+        // Nearby stop IDs are connected as walk transfers, not treated as the same stop.
+        // Use a small geographic pre-filter and then exact distance to avoid a full-table scan.
+        val transferStopCache = HashMap<Int, List<Pair<Int, Int>>>()
+        fun nearbyWalkingStops(stopId: Int): List<Pair<Int, Int>> =
+            transferStopCache.getOrPut(stopId) {
+                val coordinate = db.rawQuery(
+                    "SELECT lat, lon FROM stops WHERE stopId = ? LIMIT 1",
+                    arrayOf(stopId.toString())
+                ).use { cursor ->
+                    if (cursor.moveToFirst()) cursor.getDouble(0) to cursor.getDouble(1) else null
+                } ?: return@getOrPut emptyList()
+                val latDelta = 250.0 / 111_000.0
+                val lonDelta = 250.0 / (111_000.0 * kotlin.math.cos(Math.toRadians(coordinate.first)).coerceAtLeast(0.1))
+                val candidates = db.rawQuery(
+                    "SELECT stopId, lat, lon FROM stops WHERE stopId != ? AND lat BETWEEN ? AND ? AND lon BETWEEN ? AND ? LIMIT 100",
+                    arrayOf(
+                        stopId.toString(),
+                        (coordinate.first - latDelta).toString(),
+                        (coordinate.first + latDelta).toString(),
+                        (coordinate.second - lonDelta).toString(),
+                        (coordinate.second + lonDelta).toString()
+                    )
+                ).use { cursor ->
+                    buildList {
+                        while (cursor.moveToNext()) {
+                            val id = cursor.getString(0).toIntOrNull() ?: continue
+                            val meters = distanceMeters(coordinate.first, coordinate.second, cursor.getDouble(1), cursor.getDouble(2))
+                            if (meters in 1..250) add(id to meters)
+                        }
+                    }
+                }
+                candidates.sortedBy { it.second }.take(12)
+            }
 
         fun nextLegs(stopId: Int, earliest: Int): List<TransitLeg> {
             val args = buildList {
@@ -463,13 +500,25 @@ class OfflineTransitHelper(private val context: Context) :
                     candidates += TransitItinerary(
                         newLegs, state.walkingToOrigin,
                         distanceMeters(destinationLat, destinationLon, destination.lat, destination.lon),
-                        leg.arrivalMinutes
+                        leg.arrivalMinutes, state.walkingTransfers
                     )
-                } else if (newLegs.size < 3 && leg.arrivalMinutes <= nowMinute + 240) {
+                }
+                if (newLegs.size < 3 && leg.arrivalMinutes <= nowMinute + 240) {
+                    val visitedAfterRide = state.visitedStops + leg.destinationStopId
                     queue.add(SearchState(
                         leg.destinationStopId, leg.arrivalMinutes, newLegs,
-                        state.visitedStops + leg.destinationStopId, state.walkingToOrigin
+                        visitedAfterRide, state.walkingToOrigin, state.walkingTransfers
                     ))
+                    nearbyWalkingStops(leg.destinationStopId).forEach { (nearbyId, meters) ->
+                        if (nearbyId !in visitedAfterRide) {
+                            val walkMinutes = kotlin.math.ceil(meters / 75.0).toInt().coerceAtLeast(1)
+                            queue.add(SearchState(
+                                nearbyId, leg.arrivalMinutes + walkMinutes, newLegs,
+                                visitedAfterRide + nearbyId, state.walkingToOrigin,
+                                state.walkingTransfers + meters
+                            ))
+                        }
+                    }
                 }
             }
         }
@@ -480,7 +529,7 @@ class OfflineTransitHelper(private val context: Context) :
         return when (preference) {
             "פחות החלפות" -> distinct.minWithOrNull(compareBy<TransitItinerary> { it.legs.size }.thenBy { it.arrivalMinutes })
             "פחות הליכה" -> distinct.minWithOrNull(
-                compareBy<TransitItinerary> { it.walkingToOriginMeters + it.walkingFromDestinationMeters }
+                compareBy<TransitItinerary> { it.walkingToOriginMeters + it.walkingFromDestinationMeters + it.walkingTransferMeters }
                     .thenBy { it.legs.size }.thenBy { it.arrivalMinutes }
             )
             else -> distinct.minWithOrNull(compareBy<TransitItinerary> { it.arrivalMinutes }.thenBy { it.legs.size })
