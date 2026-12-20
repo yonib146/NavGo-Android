@@ -1,11 +1,9 @@
-
-import File
-import HttpURLConnection
-import URL
-import MessageDigest
-import JarFile
-import ZipFile
-
+import java.io.File
+import java.net.HttpURLConnection
+import java.net.URL
+import java.security.MessageDigest
+import java.util.jar.JarFile
+import java.util.zip.ZipFile
 plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.compose)
@@ -59,8 +57,8 @@ val prepareBrouterLibraries = tasks.register("prepareBrouterLibraries") {
     inputs.property("brouterReleaseSha256", brouterReleaseSha256)
 
     doLast {
-        fun sha256(file: java.io.File): String =
-            java.security.MessageDigest.getInstance("SHA-256")
+        fun sha256(file: File): String =
+            MessageDigest.getInstance("SHA-256")
                 .digest(file.readBytes())
                 .joinToString("") { "%02x".format(it.toInt() and 0xff) }
 
@@ -68,13 +66,13 @@ val prepareBrouterLibraries = tasks.register("prepareBrouterLibraries") {
         archive.parentFile.mkdirs()
         if (!archive.isFile || sha256(archive) != brouterReleaseSha256) {
             archive.delete()
-            val connection = java.net.URL(brouterReleaseUrl).openConnection() as java.net.HttpURLConnection
+            val connection = URL(brouterReleaseUrl).openConnection() as HttpURLConnection
             try {
                 connection.connectTimeout = 20_000
                 connection.readTimeout = 60_000
                 connection.instanceFollowRedirects = true
                 connection.setRequestProperty("User-Agent", "NavGo-Android-Build")
-                check(connection.responseCode == java.net.HttpURLConnection.HTTP_OK) {
+                check(connection.responseCode == HttpURLConnection.HTTP_OK) {
                     "BRouter download failed: HTTP ${connection.responseCode}"
                 }
                 connection.inputStream.use { input ->
@@ -93,14 +91,14 @@ val prepareBrouterLibraries = tasks.register("prepareBrouterLibraries") {
         check(outputDirectory.mkdirs() || outputDirectory.isDirectory) {
             "Could not create generated BRouter library directory"
         }
-        java.util.zip.ZipFile(archive).use { zip ->
+        ZipFile(archive).use { zip ->
             val jarEntries = zip.entries().asSequence()
                 .filter { !it.isDirectory && it.name.endsWith(".jar", ignoreCase = true) }
                 .toList()
             check(jarEntries.isNotEmpty()) { "No JAR libraries found in the official BRouter release archive" }
             jarEntries.forEachIndexed { index, entry ->
                 val name = entry.name.substringAfterLast('/').ifBlank { "brouter-${index}.jar" }
-                val target = java.io.File(outputDirectory, name)
+                val target = File(outputDirectory, name)
                 zip.getInputStream(entry).use { input ->
                     target.outputStream().use { output -> input.copyTo(output) }
                 }
@@ -109,7 +107,7 @@ val prepareBrouterLibraries = tasks.register("prepareBrouterLibraries") {
         val jars = outputDirectory.listFiles { file -> file.isFile && file.extension.equals("jar", true) }
             ?.toList().orEmpty()
         val hasRoutingCore = jars.any { jar ->
-            java.util.jar.JarFile(jar).use { it.getEntry("btools/router/RoutingEngine.class") != null }
+            JarFile(jar).use { it.getEntry("btools/router/RoutingEngine.class") != null }
         }
         check(hasRoutingCore) {
             "The downloaded BRouter archive does not contain btools.router.RoutingEngine"
