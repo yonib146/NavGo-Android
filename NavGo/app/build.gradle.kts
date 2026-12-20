@@ -92,8 +92,10 @@ val prepareBrouterLibraries = tasks.register("prepareBrouterLibraries") {
             "Could not create generated BRouter library directory"
         }
         ZipFile(archive).use { zip ->
+            // The upstream release contains both modular JARs and an aggregate -all JAR.
+            // Use only the aggregate to avoid duplicate classes on Android's classpath.
             val jarEntries = zip.entries().asSequence()
-                .filter { !it.isDirectory && it.name.endsWith(".jar", ignoreCase = true) }
+                .filter { !it.isDirectory && it.name.endsWith("-all.jar", ignoreCase = true) }
                 .toList()
             check(jarEntries.isNotEmpty()) { "No JAR libraries found in the official BRouter release archive" }
             jarEntries.forEachIndexed { index, entry ->
