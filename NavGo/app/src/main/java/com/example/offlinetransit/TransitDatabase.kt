@@ -68,13 +68,26 @@ data class TransitLeg(
     val arrivalMinutes: Int
 )
 
+data class TransitWalkTransfer(
+    val fromStopId: Int,
+    val toStopId: Int,
+    val fromStopName: String,
+    val toStopName: String,
+    val fromLat: Double,
+    val fromLon: Double,
+    val toLat: Double,
+    val toLon: Double,
+    val distanceMeters: Int
+)
+
 data class TransitItinerary(
     val legs: List<TransitLeg>,
     val walkingToOriginMeters: Int,
     val walkingFromDestinationMeters: Int,
     val arrivalMinutes: Int,
     /** Estimated straight-line connector distance between different stop IDs. */
-    val walkingTransferMeters: Int = 0
+    val walkingTransferMeters: Int = 0,
+    val walkingConnections: List<TransitWalkTransfer> = emptyList()
 ) {
     val transferCount: Int get() = (legs.size - 1).coerceAtLeast(0)
 }
@@ -385,14 +398,15 @@ class OfflineTransitHelper(private val context: Context) :
             val legs: List<TransitLeg>,
             val visitedStops: Set<Int>,
             val walkingToOrigin: Int,
-            val walkingTransfers: Int
+            val walkingTransfers: Int,
+            val walkingConnections: List<TransitWalkTransfer>
         )
 
         val queue = java.util.PriorityQueue<SearchState>(compareBy { it.arrival })
         origins.forEach { stop ->
             queue.add(SearchState(
                 stop.id, nowMinute, emptyList(), setOf(stop.id),
-                distanceMeters(originLat, originLon, stop.lat, stop.lon), 0
+                distanceMeters(originLat, originLon, stop.lat, stop.lon), 0, emptyList()
             ))
         }
         val bestArrival = HashMap<String, Int>()
@@ -402,19 +416,20 @@ class OfflineTransitHelper(private val context: Context) :
 
         // Nearby stop IDs are connected as walk transfers, not treated as the same stop.
         // Use a small geographic pre-filter and then exact distance to avoid a full-table scan.
-        val transferStopCache = HashMap<Int, List<Pair<Int, Int>>>()
-        fun nearbyWalkingStops(stopId: Int): List<Pair<Int, Int>> =
+        val transferStopCache = HashMap<Int, List<TransitWalkTransfer>>()
+        fun nearbyWalkingStops(stopId: Int): List<TransitWalkTransfer> =
             transferStopCache.getOrPut(stopId) {
-                val coordinate = db.rawQuery(
-                    "SELECT lat, lon FROM stops WHERE stopId = ? LIMIT 1",
+                val origin = db.rawQuery(
+                    "SELECT lat, lon, stopName FROM stops WHERE stopId = ? LIMIT 1",
                     arrayOf(stopId.toString())
                 ).use { cursor ->
-                    if (cursor.moveToFirst()) cursor.getDouble(0) to cursor.getDouble(1) else null
+                    if (cursor.moveToFirst()) Triple(cursor.getDouble(0), cursor.getDouble(1), cursor.getString(2)) else null
                 } ?: return@getOrPut emptyList()
+                val coordinate = origin.first to origin.second
                 val latDelta = 250.0 / 111_000.0
                 val lonDelta = 250.0 / (111_000.0 * kotlin.math.cos(Math.toRadians(coordinate.first)).coerceAtLeast(0.1))
                 val candidates = db.rawQuery(
-                    "SELECT stopId, lat, lon FROM stops WHERE stopId != ? AND lat BETWEEN ? AND ? AND lon BETWEEN ? AND ? LIMIT 100",
+                    "SELECT stopId, stopName, lat, lon FROM stops WHERE stopId != ? AND lat BETWEEN ? AND ? AND lon BETWEEN ? AND ? LIMIT 100",
                     arrayOf(
                         stopId.toString(),
                         (coordinate.first - latDelta).toString(),
@@ -426,12 +441,28 @@ class OfflineTransitHelper(private val context: Context) :
                     buildList {
                         while (cursor.moveToNext()) {
                             val id = cursor.getString(0).toIntOrNull() ?: continue
-                            val meters = distanceMeters(coordinate.first, coordinate.second, cursor.getDouble(1), cursor.getDouble(2))
-                            if (meters in 1..250) add(id to meters)
+                            val targetLat = cursor.getDouble(2)
+                            val targetLon = cursor.getDouble(3)
+                            val meters = distanceMeters(coordinate.first, coordinate.second, targetLat, targetLon)
+                            if (meters in 1..250) {
+                                add(
+                                    TransitWalkTransfer(
+                                        fromStopId = stopId,
+                                        toStopId = id,
+                                        fromStopName = origin.third,
+                                        toStopName = cursor.getString(1),
+                                        fromLat = coordinate.first,
+                                        fromLon = coordinate.second,
+                                        toLat = targetLat,
+                                        toLon = targetLon,
+                                        distanceMeters = meters
+                                    )
+                                )
+                            }
                         }
                     }
                 }
-                candidates.sortedBy { it.second }.take(12)
+                candidates.sortedBy { it.distanceMeters }.take(12)
             }
 
         fun nextLegs(stopId: Int, earliest: Int): List<TransitLeg> {
@@ -500,22 +531,24 @@ class OfflineTransitHelper(private val context: Context) :
                     candidates += TransitItinerary(
                         newLegs, state.walkingToOrigin,
                         distanceMeters(destinationLat, destinationLon, destination.lat, destination.lon),
-                        leg.arrivalMinutes, state.walkingTransfers
+                        leg.arrivalMinutes, state.walkingTransfers, state.walkingConnections
                     )
                 }
                 if (newLegs.size < 3 && leg.arrivalMinutes <= nowMinute + 240) {
                     val visitedAfterRide = state.visitedStops + leg.destinationStopId
                     queue.add(SearchState(
                         leg.destinationStopId, leg.arrivalMinutes, newLegs,
-                        visitedAfterRide, state.walkingToOrigin, state.walkingTransfers
+                        visitedAfterRide, state.walkingToOrigin, state.walkingTransfers,
+                        state.walkingConnections
                     ))
-                    nearbyWalkingStops(leg.destinationStopId).forEach { (nearbyId, meters) ->
-                        if (nearbyId !in visitedAfterRide) {
-                            val walkMinutes = kotlin.math.ceil(meters / 75.0).toInt().coerceAtLeast(1)
+                    nearbyWalkingStops(leg.destinationStopId).forEach { transfer ->
+                        if (transfer.toStopId !in visitedAfterRide) {
+                            val walkMinutes = kotlin.math.ceil(transfer.distanceMeters / 75.0).toInt().coerceAtLeast(1)
                             queue.add(SearchState(
-                                nearbyId, leg.arrivalMinutes + walkMinutes, newLegs,
-                                visitedAfterRide + nearbyId, state.walkingToOrigin,
-                                state.walkingTransfers + meters
+                                transfer.toStopId, leg.arrivalMinutes + walkMinutes, newLegs,
+                                visitedAfterRide + transfer.toStopId, state.walkingToOrigin,
+                                state.walkingTransfers + transfer.distanceMeters,
+                                state.walkingConnections + transfer
                             ))
                         }
                     }
