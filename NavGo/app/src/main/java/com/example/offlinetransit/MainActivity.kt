@@ -110,6 +110,8 @@ class MainActivity : ComponentActivity() {
     private var networkLocationListener: LocationListener? = null
     private var gnssStatusCallback: GnssStatus.Callback? = null
     private var locationCallback: LocationCallback? = null
+    private var activeLocationRequest: LocationRequest? = null
+    private var locationUpdatesActive = false
     private var transitDbHelper: OfflineTransitHelper? = null
     private var navController: LiveNavController? = null
     private var ravKavState by mutableStateOf<RavKavInfo?>(null)
@@ -140,6 +142,7 @@ class MainActivity : ComponentActivity() {
             .setMinUpdateDistanceMeters(0f)
             .setWaitForAccurateLocation(true)
             .build()
+        activeLocationRequest = locationRequest
         locationCallback = object : LocationCallback() {
             override fun onLocationResult(result: LocationResult) {
                 result.lastLocation?.let { updateBestLocation(it) }
@@ -305,7 +308,8 @@ class MainActivity : ComponentActivity() {
             PackageManager.PERMISSION_GRANTED
         val coarseGranted = checkSelfPermission(Manifest.permission.ACCESS_COARSE_LOCATION) ==
             PackageManager.PERMISSION_GRANTED
-        if (!fineGranted && !coarseGranted) return
+        if ((!fineGranted && !coarseGranted) || locationUpdatesActive) return
+        locationUpdatesActive = true
 
         try {
             fusedLocationClient?.lastLocation?.addOnSuccessListener { cached ->
@@ -316,7 +320,9 @@ class MainActivity : ComponentActivity() {
             fusedLocationClient?.requestLocationUpdates(
                 request, locationCallback ?: return, Looper.getMainLooper()
             )
-        } catch (_: SecurityException) { }
+        } catch (_: SecurityException) {
+            locationUpdatesActive = false
+        }
 
         // Cellular/Wi-Fi network positioning is a coarse fallback for first fix and indoor use.
         // Fused Location already combines these signals where available; this explicit listener
@@ -370,6 +376,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
+        activeLocationRequest?.let { startHighAccuracyLocationUpdates(it) }
         val intent = Intent(this, javaClass).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP)
         val pending = PendingIntent.getActivity(this, 0, intent, PendingIntent.FLAG_MUTABLE)
         if (nfcAdapter?.isEnabled == true) {
@@ -377,20 +384,26 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    override fun onPause() {
-        super.onPause()
-        if (nfcAdapter?.isEnabled == true) {
-            nfcAdapter?.disableForegroundDispatch(this)
-        }
-    }
-
-    override fun onDestroy() {
+    private fun stopLocationUpdates() {
         locationCallback?.let { callback -> fusedLocationClient?.removeLocationUpdates(callback) }
         try { gpsLocationListener?.let { gpsLocationManager?.removeUpdates(it) } } catch (_: SecurityException) { }
         try { networkLocationListener?.let { gpsLocationManager?.removeUpdates(it) } } catch (_: SecurityException) { }
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
             try { gnssStatusCallback?.let { gpsLocationManager?.unregisterGnssStatusCallback(it) } } catch (_: Exception) { }
         }
+        locationUpdatesActive = false
+    }
+
+    override fun onPause() {
+        if (nfcAdapter?.isEnabled == true) {
+            nfcAdapter?.disableForegroundDispatch(this)
+        }
+        stopLocationUpdates()
+        super.onPause()
+    }
+
+    override fun onDestroy() {
+        stopLocationUpdates()
         transitDbHelper?.close()
         navController?.release()
         super.onDestroy()
