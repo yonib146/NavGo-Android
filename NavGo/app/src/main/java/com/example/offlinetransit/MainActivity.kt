@@ -1414,8 +1414,8 @@ fun RavKavTab(
                     enabled = stationDigits.isNotEmpty() && lineDigits.isNotEmpty(),
                     onClick = {
                         // Commas insert dialer pauses; the user reviews and starts the call.
-                        val sequence = "1700707050,,1,,${stationDigits}%23,,${lineDigits}"
-                        context.startActivity(Intent(Intent.ACTION_DIAL, Uri.parse("tel:$sequence")))
+                        val dialUri = KalKavDialSequence.buildTelUri(stationDigits, lineDigits)
+                        if (dialUri != null) context.startActivity(Intent(Intent.ACTION_DIAL, Uri.parse(dialUri)))
                     },
                     modifier = Modifier.fillMaxWidth()
                 ) {
