@@ -15,7 +15,7 @@ android {
 
     defaultConfig {
         applicationId = "com.example.offlinetransit"
-        minSdk = 28
+        minSdk = 26
         targetSdk = 36
         versionCode = 15
         versionName = "1.8.0-dev"
