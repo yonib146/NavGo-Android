@@ -129,7 +129,7 @@ dependencies {
     implementation(libs.androidx.core.ktx)
     implementation("androidx.core:core-splashscreen:1.0.1")
     implementation(libs.androidx.lifecycle.runtime.ktx)
-    implementation("androidx.lifecycle:lifecycle-runtime-compose:2.11.1")
+    implementation("androidx.lifecycle:lifecycle-runtime-compose:2.9.4")
 
     // אייקונים
     implementation("androidx.compose.material:material-icons-extended:1.6.4")
