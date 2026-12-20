@@ -1769,7 +1769,7 @@ fun NavigationTab(
                                                         currentLang
                                                     ).ifEmpty {
                                                         // Fallback remains clearly geometry-derived when native hints are absent.
-                                                        BRouterInstructionGenerator.create(route.points, dest.name, transportType, lang)
+                                                        BRouterInstructionGenerator.create(route.points, dest.name, transportType, currentLang)
                                                     }
                                                     activeSteps = steps
                                                     currentStepIdx = 0
