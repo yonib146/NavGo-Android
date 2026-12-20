@@ -1,4 +1,11 @@
 
+import File
+import HttpURLConnection
+import URL
+import MessageDigest
+import JarFile
+import ZipFile
+
 plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.compose)
@@ -47,7 +54,7 @@ val brouterReleaseSha256 = "023fec3ba997758e8cd7ab9e1bae52e962af3f00b57683e3de86
 val brouterArchive = layout.buildDirectory.file("third-party/brouter-1.7.10.zip")
 val brouterLibraries = layout.buildDirectory.dir("generated/brouter-libs")
 
-val prepareBrouterLibraries by tasks.registering {
+val prepareBrouterLibraries = tasks.register("prepareBrouterLibraries") {
     outputs.dir(brouterLibraries)
     inputs.property("brouterReleaseSha256", brouterReleaseSha256)
 
