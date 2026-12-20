@@ -19,8 +19,6 @@ dependencyResolutionManagement {
     repositories {
         google()
         mavenCentral()
-        // BRouter upstream multi-module Java artifacts (MIT).
-        maven(url = "https://jitpack.io")
     }
 }
 
