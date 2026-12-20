@@ -120,6 +120,7 @@ class MainActivity : ComponentActivity() {
     private var currentLat by mutableDoubleStateOf(31.7891)
     private var currentLon by mutableDoubleStateOf(35.2034)
     private var currentGpsAccuracy by mutableFloatStateOf(Float.NaN)
+    private var lastAcceptedLocationTimeMillis = 0L
     private var visibleSatellites by mutableIntStateOf(0)
     private var satellitesUsedInFix by mutableIntStateOf(0)
     private var hasGpsFix by mutableStateOf(false)
@@ -282,18 +283,25 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun updateBestLocation(location: Location) {
-        // Fused/network fixes help acquire an initial position; a fresh, accurate fix wins.
+        // Reject stale/out-of-order fixes; a previously excellent fix must not freeze the map
+        // after the user has moved or returned to the app after a long pause.
+        val now = System.currentTimeMillis()
+        if (location.time <= 0L || now - location.time > 120_000L || location.time - now > 10_000L) return
+        if (lastAcceptedLocationTimeMillis > 0L && location.time < lastAcceptedLocationTimeMillis - 5_000L) return
+        val currentFixStale = lastAcceptedLocationTimeMillis == 0L ||
+            now - lastAcceptedLocationTimeMillis > 15_000L
         val accuracy = if (location.hasAccuracy()) location.accuracy else Float.POSITIVE_INFINITY
         val networkOnly = location.provider == LocationManager.NETWORK_PROVIDER
         if (networkOnly && (!accuracy.isFinite() || accuracy > 150f) && hasGpsFix) return
         val currentIsGood = currentGpsAccuracy.isFinite() && currentGpsAccuracy <= 25f
-        val accept = !hasGpsFix ||
+        val accept = !hasGpsFix || currentFixStale ||
             (accuracy.isFinite() && (!currentGpsAccuracy.isFinite() || accuracy < currentGpsAccuracy - 2f)) ||
             (location.provider == LocationManager.GPS_PROVIDER && accuracy.isFinite() &&
                 (!currentIsGood || accuracy <= currentGpsAccuracy + 15f))
         if (accept) {
             currentLat = location.latitude
             currentLon = location.longitude
+            lastAcceptedLocationTimeMillis = location.time
             if (accuracy.isFinite()) currentGpsAccuracy = accuracy
             hasGpsFix = true
         }
