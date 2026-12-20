@@ -41,6 +41,79 @@ android {
     }
 }
 
+
+val brouterReleaseUrl = "https://github.com/abrensch/brouter/releases/download/v1.7.10/brouter-1.7.10.zip"
+val brouterReleaseSha256 = "023fec3ba997758e8cd7ab9e1bae52e962af3f00b57683e3de86b84ffad01532"
+val brouterArchive = layout.buildDirectory.file("third-party/brouter-1.7.10.zip")
+val brouterLibraries = layout.buildDirectory.dir("generated/brouter-libs")
+
+val prepareBrouterLibraries by tasks.registering {
+    outputs.dir(brouterLibraries)
+    inputs.property("brouterReleaseSha256", brouterReleaseSha256)
+
+    doLast {
+        fun sha256(file: java.io.File): String =
+            java.security.MessageDigest.getInstance("SHA-256")
+                .digest(file.readBytes())
+                .joinToString("") { "%02x".format(it.toInt() and 0xff) }
+
+        val archive = brouterArchive.get().asFile
+        archive.parentFile.mkdirs()
+        if (!archive.isFile || sha256(archive) != brouterReleaseSha256) {
+            archive.delete()
+            val connection = java.net.URL(brouterReleaseUrl).openConnection() as java.net.HttpURLConnection
+            try {
+                connection.connectTimeout = 20_000
+                connection.readTimeout = 60_000
+                connection.instanceFollowRedirects = true
+                connection.setRequestProperty("User-Agent", "NavGo-Android-Build")
+                check(connection.responseCode == java.net.HttpURLConnection.HTTP_OK) {
+                    "BRouter download failed: HTTP ${connection.responseCode}"
+                }
+                connection.inputStream.use { input ->
+                    archive.outputStream().use { output -> input.copyTo(output) }
+                }
+            } finally {
+                connection.disconnect()
+            }
+        }
+        check(sha256(archive) == brouterReleaseSha256) {
+            "BRouter release archive failed SHA-256 verification"
+        }
+
+        val outputDirectory = brouterLibraries.get().asFile
+        outputDirectory.deleteRecursively()
+        check(outputDirectory.mkdirs() || outputDirectory.isDirectory) {
+            "Could not create generated BRouter library directory"
+        }
+        java.util.zip.ZipFile(archive).use { zip ->
+            val jarEntries = zip.entries().asSequence()
+                .filter { !it.isDirectory && it.name.endsWith(".jar", ignoreCase = true) }
+                .toList()
+            check(jarEntries.isNotEmpty()) { "No JAR libraries found in the official BRouter release archive" }
+            jarEntries.forEachIndexed { index, entry ->
+                val name = entry.name.substringAfterLast('/').ifBlank { "brouter-${index}.jar" }
+                val target = java.io.File(outputDirectory, name)
+                zip.getInputStream(entry).use { input ->
+                    target.outputStream().use { output -> input.copyTo(output) }
+                }
+            }
+        }
+        val jars = outputDirectory.listFiles { file -> file.isFile && file.extension.equals("jar", true) }
+            ?.toList().orEmpty()
+        val hasRoutingCore = jars.any { jar ->
+            java.util.jar.JarFile(jar).use { it.getEntry("btools/router/RoutingEngine.class") != null }
+        }
+        check(hasRoutingCore) {
+            "The downloaded BRouter archive does not contain btools.router.RoutingEngine"
+        }
+    }
+}
+
+tasks.named("preBuild").configure {
+    dependsOn(prepareBrouterLibraries)
+}
+
 dependencies {
     implementation(platform(libs.androidx.compose.bom))
     implementation(libs.androidx.activity.compose)
@@ -60,8 +133,11 @@ dependencies {
     implementation("org.maplibre.gl:android-sdk:11.0.0")
     implementation("org.nanohttpd:nanohttpd:2.3.1")
 
-    // BRouter 1.7.10 routing core
-    implementation("com.github.abrensch.brouter:brouter-core:v1.7.10")
+    // BRouter 1.7.10 is distributed as an upstream release archive. Its JARs
+    // are downloaded and SHA-256 verified by prepareBrouterLibraries before preBuild.
+    implementation(fileTree(layout.buildDirectory.dir("generated/brouter-libs")) {
+        include("*.jar")
+    })
 
     // מיקום GPS
     implementation("com.google.android.gms:play-services-location:21.2.0")
